@@ -1,0 +1,21 @@
+# SITE_ADDRESS defaults to ":8080" (plain HTTP, good for home LAN play).
+# Set it to a real domain (e.g. games.example.com) and Caddy fetches a
+# Let's Encrypt cert automatically, so browsers get https:// and wss://.
+{$SITE_ADDRESS}
+
+encode gzip zstd
+
+# Nakama REST API + realtime WebSocket (same origin: no CORS headaches)
+@nakama path /v2/* /ws* /healthcheck
+handle @nakama {
+	reverse_proxy nakama:7350
+}
+
+# Static game builds: ./games/<game-name>/index.html
+handle {
+	root * /srv
+	# Only needed if you export Godot with threads enabled (default is off):
+	# header Cross-Origin-Opener-Policy same-origin
+	# header Cross-Origin-Embedder-Policy require-corp
+	file_server browse
+}

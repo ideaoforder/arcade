@@ -1,0 +1,9 @@
+# Public mode: set SITE_ADDRESS=games.yourdomain.com in .env, then
+#   docker compose -f docker-compose.yml -f docker-compose.public.yml up -d
+# Caddy gets a Let's Encrypt cert on 80/443 automatically.
+services:
+  caddy:
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"

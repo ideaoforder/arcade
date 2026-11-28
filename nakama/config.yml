@@ -1,0 +1,15 @@
+# Non-secret Nakama settings. Secrets come from .env via docker-compose.yml.
+# Full reference: https://heroiclabs.com/docs/nakama/getting-started/configuration/
+logger:
+  level: INFO
+session:
+  token_expiry_sec: 86400          # 1 day; kids shouldn't get logged out mid-game
+  refresh_token_expiry_sec: 2592000 # 30 days
+socket:
+  max_message_size_bytes: 8192
+  outgoing_queue_size: 64
+match:
+  input_queue_size: 128
+  call_queue_size: 128
+runtime:
+  path: /nakama/data/modules

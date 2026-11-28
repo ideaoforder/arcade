@@ -1,0 +1,80 @@
+# Family game server: Nakama (multiplayer) + Postgres + Caddy (static games + TLS)
+#
+#   cp .env.example .env   # then edit the secrets
+#   docker compose up -d
+#
+# Everything is served from one origin:
+#   http(s)://SITE/            -> static game builds in ./games
+#   http(s)://SITE/v2/*, /ws   -> Nakama API + realtime socket
+# Nakama admin console is bound to localhost only: http://127.0.0.1:7351
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: nakama
+      POSTGRES_USER: nakama
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "nakama", "-d", "nakama"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  nakama:
+    image: registry.heroiclabs.com/heroiclabs/nakama:${NAKAMA_VERSION:-3.22.0}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB: nakama:${POSTGRES_PASSWORD}@postgres:5432/nakama
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        /nakama/nakama migrate up --database.address "$$DB"
+        exec /nakama/nakama \
+          --name nakama1 \
+          --database.address "$$DB" \
+          --config /nakama/data/config.yml \
+          --socket.server_key "${NAKAMA_SERVER_KEY:?set NAKAMA_SERVER_KEY}" \
+          --session.encryption_key "${NAKAMA_SESSION_KEY:?set NAKAMA_SESSION_KEY}" \
+          --session.refresh_encryption_key "${NAKAMA_REFRESH_KEY:?set NAKAMA_REFRESH_KEY}" \
+          --runtime.http_key "${NAKAMA_HTTP_KEY:?set NAKAMA_HTTP_KEY}" \
+          --console.username "${NAKAMA_CONSOLE_USER:-admin}" \
+          --console.password "${NAKAMA_CONSOLE_PASSWORD:?set NAKAMA_CONSOLE_PASSWORD}" \
+          --console.signing_key "${NAKAMA_CONSOLE_SIGNING_KEY:?set NAKAMA_CONSOLE_SIGNING_KEY}"
+    volumes:
+      - ./nakama:/nakama/data          # config.yml + server modules (modules/*.js|.lua)
+    ports:
+      - "127.0.0.1:7351:7351"          # admin console, local only
+    healthcheck:
+      test: ["CMD", "/nakama/nakama", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - nakama
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:8080}
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+      # For a public domain with HTTPS, also run with docker-compose.public.yml
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./games:/srv:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

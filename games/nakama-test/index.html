@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Network test</title>
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; background: #1b1b2f; color: #f4f4f8; }
+  header { padding: .75rem 1rem; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+  input, button { font-size: 1rem; padding: .4rem .7rem; border-radius: .4rem; border: 0; }
+  #log { opacity: .75; font-size: .85rem; }
+  canvas { display: block; background: #26264a; touch-action: none; width: 100vw; height: calc(100vh - 3.5rem); }
+</style>
+</head>
+<body>
+<header>
+  <input id="name" placeholder="Your name" size="10">
+  <input id="room" placeholder="Room code" size="8" value="couch">
+  <button id="join">Join</button>
+  <span id="log">Arrow keys / WASD / drag to move</span>
+</header>
+<canvas id="c"></canvas>
+<script type="module">
+import { Client } from "./nakama-js.js";
+
+// Must match NAKAMA_SERVER_KEY in .env (override with ?key=...)
+const SERVER_KEY = new URLSearchParams(location.search).get("key") || "family-games";
+const OP_POS = 1;
+
+const log = (m) => (document.getElementById("log").textContent = m);
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+const players = new Map();          // sessionId -> {x, y, name, color}
+const me = { x: 0.5, y: 0.5, name: "", color: `hsl(${Math.random() * 360} 80% 60%)` };
+let socket, match, mySession;
+
+// Same origin as the page: Caddy proxies /v2 and /ws to Nakama.
+const https = location.protocol === "https:";
+const client = new Client(SERVER_KEY, location.hostname, location.port || (https ? "443" : "80"), https);
+
+function deviceId() {
+  let id = localStorage.getItem("deviceId");
+  if (!id) { id = crypto.randomUUID(); localStorage.setItem("deviceId", id); }
+  return id;
+}
+
+document.getElementById("join").onclick = async () => {
+  try {
+    me.name = document.getElementById("name").value || "player";
+    const room = document.getElementById("room").value.trim().toLowerCase() || "couch";
+    const session = await client.authenticateDevice(deviceId(), true);
+    socket = client.createSocket(https, false);
+    await socket.connect(session, true);
+
+    socket.onmatchpresence = (e) => {
+      (e.leaves ?? []).forEach((p) => players.delete(p.session_id));
+    };
+    socket.onmatchdata = (d) => {
+      if (d.op_code !== OP_POS) return;
+      const raw = typeof d.data === "string" ? d.data : new TextDecoder().decode(d.data);
+      const msg = JSON.parse(raw);
+      players.set(d.presence.session_id, msg);
+    };
+
+    // A named relayed match: everyone using the same room code lands in the same match.
+    match = await socket.createMatch(room);
+    mySession = match.self.session_id;
+    // Nakama omits empty arrays, so `presences` is undefined when you're first in.
+    const others = match.presences?.length ?? 0;
+    log(`In room "${room}" · ${others + 1} player(s) · ${match.match_id.slice(0, 8)}…`);
+  } catch (err) {
+    console.error(err);
+    log("Couldn't connect: " + (err.message || err.statusText || err));
+  }
+};
+
+// Input
+const keys = new Set();
+addEventListener("keydown", (e) => keys.add(e.key.toLowerCase()));
+addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+canvas.addEventListener("pointermove", (e) => {
+  if (e.buttons) { me.x = e.offsetX / canvas.clientWidth; me.y = e.offsetY / canvas.clientHeight; }
+});
+
+// Send ~20 times a second
+setInterval(() => {
+  if (!match) return;
+  socket.sendMatchState(match.match_id, OP_POS, JSON.stringify(me));
+}, 50);
+
+function frame() {
+  const s = 0.01;
+  if (keys.has("arrowleft") || keys.has("a")) me.x -= s;
+  if (keys.has("arrowright") || keys.has("d")) me.x += s;
+  if (keys.has("arrowup") || keys.has("w")) me.y -= s;
+  if (keys.has("arrowdown") || keys.has("s")) me.y += s;
+  me.x = Math.min(1, Math.max(0, me.x)); me.y = Math.min(1, Math.max(0, me.y));
+
+  canvas.width = canvas.clientWidth; canvas.height = canvas.clientHeight;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  for (const p of [...players.values(), me]) {
+    const x = p.x * canvas.width, y = p.y * canvas.height;
+    ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(x, y, 18, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.font = "14px system-ui"; ctx.textAlign = "center";
+    ctx.fillText(p.name || "…", x, y - 26);
+  }
+  requestAnimationFrame(frame);
+}
+frame();
+</script>
+</body>
+</html>
