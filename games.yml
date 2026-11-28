@@ -1,0 +1,26 @@
+# Games served by the arcade. `bin/build-games` builds each one into games/<key>/.
+#
+# Source: either `path` (a local checkout, used as-is, handy while developing)
+# or `repo` (+ optional `branch`), cloned/pulled into .cache/<key>.
+# `build` runs in the source dir; `output` is the folder it produces.
+#
+# Each game is served at /<key>/, so builds must use relative asset paths
+# (Vite: `base: "./"`; Godot web exports already do).
+
+benji-and-luna:
+  title: Benji & Luna
+  repo: https://github.com/ideaoforder/benji-and-luna.git
+  branch: main
+  # path: ../benji-and-luna
+  build: npm ci && npm run build
+  output: dist
+
+mr-mole:
+  title: Mr. Mole
+  repo: https://github.com/ideaoforder/mr-mole.git
+  branch: main
+  # path: ../mr-mole
+  # Needs Godot 4 on PATH (or set GODOT=/Applications/Godot.app/Contents/MacOS/Godot),
+  # web export templates installed, and an export preset named "Web".
+  build: mkdir -p build/web && "${GODOT:-godot}" --headless --export-release "Web" build/web/index.html
+  output: build/web

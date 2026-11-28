@@ -1,0 +1,103 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Builds the games listed in games.yml into games/<key>/ and regenerates
+# games/index.html. Caddy serves games/ from disk, so no restart is needed.
+#
+#   bin/build-games              # every game
+#   bin/build-games mr-mole      # just one
+#   bin/build-games --index      # only rebuild the index page
+
+require "yaml"
+require "fileutils"
+require "erb"
+
+ROOT     = File.expand_path("..", __dir__)
+GAMES    = File.join(ROOT, "games")
+CACHE    = File.join(ROOT, ".cache")
+MANIFEST = YAML.load_file(File.join(ROOT, "games.yml"))
+
+def sh!(cmd, dir)
+  puts "  $ #{cmd}"
+  system(cmd, chdir: dir) || abort("  ✘ failed in #{dir}: #{cmd}")
+end
+
+def source_dir(key, game)
+  if game["path"]
+    dir = File.expand_path(game["path"], ROOT)
+    abort("  ✘ #{dir} does not exist") unless Dir.exist?(dir)
+    return dir
+  end
+
+  dir = File.join(CACHE, key)
+  branch = game.fetch("branch", "main")
+  if Dir.exist?(File.join(dir, ".git"))
+    sh!("git fetch --depth 1 origin #{branch} && git reset --hard origin/#{branch}", dir)
+  else
+    FileUtils.mkdir_p(CACHE)
+    sh!("git clone --depth 1 --branch #{branch} #{game.fetch('repo')} #{dir}", ROOT)
+  end
+  dir
+end
+
+def build(key, game)
+  puts "▶ #{game.fetch('title', key)}"
+  src = source_dir(key, game)
+  sh!(game["build"], src) if game["build"]
+
+  out = File.join(src, game.fetch("output"))
+  abort("  ✘ build output #{out} not found") unless File.exist?(File.join(out, "index.html"))
+
+  dest = File.join(GAMES, key)
+  FileUtils.rm_rf(dest)
+  FileUtils.cp_r(out, dest)
+  puts "  ✔ installed → games/#{key}/"
+end
+
+INDEX = ERB.new(<<~HTML, trim_mode: "-")
+  <!DOCTYPE html>
+  <html lang="en">
+  <head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Arcade</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #1b1b2f; color: #f4f4f8; max-width: 32rem; margin: 3rem auto; padding: 0 1rem; }
+    h1 { font-size: 2rem; }
+    a { display: block; padding: 1rem 1.25rem; margin: .75rem 0; border-radius: .75rem; background: #2e2e4f; color: inherit; text-decoration: none; font-size: 1.25rem; }
+    a:hover { background: #3d3d6b; }
+    a.missing { opacity: .4; pointer-events: none; }
+    #status, small { opacity: .7; font-size: .9rem; }
+  </style>
+  </head>
+  <body>
+    <h1>Arcade</h1>
+    <p id="status">Checking server…</p>
+  <%- games.each do |key, title, built| -%>
+    <a href="<%= key %>/"<%= ' class="missing"' unless built %>><%= ERB::Util.h(title) %><%= ' <small>(not built)</small>' unless built %></a>
+  <%- end -%>
+    <a href="nakama-test/">Network test</a>
+    <script>
+      fetch("/healthcheck").then(r => {
+        document.getElementById("status").textContent = r.ok ? "Server online ✓" : "Server problem";
+      }).catch(() => document.getElementById("status").textContent = "Server offline");
+    </script>
+  </body>
+  </html>
+HTML
+
+def write_index
+  games = MANIFEST.map { |k, g| [k, g.fetch("title", k), File.exist?(File.join(GAMES, k, "index.html"))] }
+  File.write(File.join(GAMES, "index.html"), INDEX.result_with_hash(games: games))
+  puts "✔ games/index.html"
+end
+
+args = ARGV.dup
+unless args.delete("--index")
+  keys = args.empty? ? MANIFEST.keys : args
+  keys.each do |k|
+    game = MANIFEST[k] or abort("Unknown game #{k.inspect}; known: #{MANIFEST.keys.join(', ')}")
+    build(k, game)
+  end
+end
+write_index

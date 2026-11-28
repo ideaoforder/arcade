@@ -12,7 +12,9 @@ open http://localhost:8080
 
 - Open `http://<your-mac's-LAN-IP>:8080/nakama-test/` on two devices, use the same room code, and you'll see each other's dots move.
 - Admin console: http://127.0.0.1:7351 (user `admin`, password in `.env`).
-- Put each game's web export in `games/<name>/`. Links are in `games/index.html`.
+- Games are listed in `games.yml`. `bin/build-games` clones, builds, and installs each one into
+  `games/<name>/` and regenerates the index page (`bin/build-games mr-mole` for just one).
+  Point an entry at a local checkout with `path:` while you're developing. Built games are gitignored.
 
 **Public mode** (a VPS, later the NAS): set `SITE_ADDRESS=games.yourdomain.com` in `.env`, then
 `docker compose -f docker-compose.yml -f docker-compose.public.yml up -d`. Caddy gets the certificate on its own.

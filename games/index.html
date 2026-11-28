@@ -3,21 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Game Night</title>
+<title>Arcade</title>
 <style>
   body { font-family: system-ui, sans-serif; background: #1b1b2f; color: #f4f4f8; max-width: 32rem; margin: 3rem auto; padding: 0 1rem; }
   h1 { font-size: 2rem; }
   a { display: block; padding: 1rem 1.25rem; margin: .75rem 0; border-radius: .75rem; background: #2e2e4f; color: inherit; text-decoration: none; font-size: 1.25rem; }
   a:hover { background: #3d3d6b; }
-  #status { opacity: .7; font-size: .9rem; }
+  a.missing { opacity: .4; pointer-events: none; }
+  #status, small { opacity: .7; font-size: .9rem; }
 </style>
 </head>
 <body>
-  <h1>Game Night</h1>
+  <h1>Arcade</h1>
   <p id="status">Checking server…</p>
-  <!-- Drop each web export in its own folder next to this file -->
-  <a href="benji-and-luna/">Benji &amp; Luna</a>
-  <a href="mr-mole/">Mr. Mole</a>
+  <a href="benji-and-luna/" class="missing">Benji &amp; Luna <small>(not built)</small></a>
+  <a href="mr-mole/" class="missing">Mr. Mole <small>(not built)</small></a>
   <a href="nakama-test/">Network test</a>
   <script>
     fetch("/healthcheck").then(r => {
