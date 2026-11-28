@@ -25,10 +25,9 @@ services:
       retries: 10
 
   nakama:
-    image: registry.heroiclabs.com/heroiclabs/nakama:${NAKAMA_VERSION:-3.22.0}
-    # Heroic Labs' registry image is amd64. On Apple Silicon it runs under
-    # Rosetta, and naming the platform keeps Compose from warning about it.
-    platform: ${NAKAMA_PLATFORM:-linux/amd64}
+    # Docker Hub tags are multi-arch (amd64 + arm64): native on Apple Silicon,
+    # x86 VPS/NAS alike. (registry.heroiclabs.com images are amd64-only.)
+    image: heroiclabs/nakama:${NAKAMA_VERSION:-3.41.0}
     restart: unless-stopped
     depends_on:
       postgres:
