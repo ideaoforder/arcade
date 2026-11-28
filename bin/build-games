@@ -4,6 +4,10 @@
 # Builds the games listed in games.yml into games/<key>/ and regenerates
 # games/index.html. Caddy serves games/ from disk, so no restart is needed.
 #
+# Each game builds itself: its repo has an executable `.arcade/build` that is run
+# from the repo root as `.arcade/build <out_dir>` and must leave a playable game
+# (with index.html at the top) in <out_dir>.
+#
 #   bin/build-games              # every game
 #   bin/build-games mr-mole      # just one
 #   bin/build-games --index      # only rebuild the index page
@@ -11,6 +15,7 @@
 require "yaml"
 require "fileutils"
 require "erb"
+require "shellwords"
 
 ROOT     = File.expand_path("..", __dir__)
 GAMES    = File.join(ROOT, "games")
@@ -42,15 +47,21 @@ end
 
 def build(key, game)
   puts "▶ #{game.fetch('title', key)}"
-  src = source_dir(key, game)
-  sh!(game["build"], src) if game["build"]
+  src    = source_dir(key, game)
+  script = File.join(src, ".arcade", "build")
+  abort("  ✘ #{script} missing or not executable") unless File.executable?(script)
 
-  out = File.join(src, game.fetch("output"))
-  abort("  ✘ build output #{out} not found") unless File.exist?(File.join(out, "index.html"))
+  # Build somewhere Caddy doesn't serve, then swap it in, so a failed build
+  # leaves the installed game alone.
+  tmp = File.join(CACHE, "out", key)
+  FileUtils.rm_rf(tmp)
+  FileUtils.mkdir_p(tmp)
+  sh!("#{script.shellescape} #{tmp.shellescape}", src)
+  abort("  ✘ #{script} produced no index.html") unless File.exist?(File.join(tmp, "index.html"))
 
   dest = File.join(GAMES, key)
   FileUtils.rm_rf(dest)
-  FileUtils.cp_r(out, dest)
+  FileUtils.mv(tmp, dest)
   puts "  ✔ installed → games/#{key}/"
 end
 
