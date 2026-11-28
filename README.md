@@ -15,6 +15,8 @@ open http://localhost:8080
 - Games are listed in `games.yml`. `bin/build-games` clones, builds, and installs each one into
   `games/<name>/` and regenerates the index page (`bin/build-games mr-mole` for just one).
   Point an entry at a local checkout with `path:` while you're developing. Built games are gitignored.
+- Each game repo builds itself: an executable `.arcade/build <out_dir>` that leaves a playable game
+  (with `index.html` at the top) in `<out_dir>`.
 
 **Public mode** (a VPS, later the NAS): set `SITE_ADDRESS=games.yourdomain.com` in `.env`, then
 `docker compose -f docker-compose.yml -f docker-compose.public.yml up -d`. Caddy gets the certificate on its own.
