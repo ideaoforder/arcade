@@ -5,6 +5,19 @@
 
 encode gzip zstd
 
+# Invite links: /join/<token> sets the invite cookie; /gate/me says who you are.
+@gate path /join/* /gate/*
+handle @gate {
+	reverse_proxy gatekeeper:9292
+}
+
+# Everything else (games, menu, Nakama) needs a valid invite cookie. The gatekeeper
+# answers 200 or a "you need an invite" page, and logs who played what.
+@guarded not path /join/* /gate/*
+forward_auth @guarded gatekeeper:9292 {
+	uri /auth
+}
+
 # Nakama REST API + realtime WebSocket (same origin: no CORS headaches)
 @nakama path /v2/* /ws* /healthcheck
 handle @nakama {

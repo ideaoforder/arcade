@@ -1,0 +1,79 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Who's been playing, from data/gate/access.log (written by the gatekeeper).
+#
+#   bin/access              everyone: last seen, devices, plays per game
+#   bin/access grandma      grandma's recent activity
+#   bin/access --denied     page loads without a valid invite, by IP
+#   bin/access -f           follow the log live
+#
+# Events: join (opened their link), menu, play (opened a game), online (connected to
+# the multiplayer server), denied, bad-link. Repeats within 10 minutes are collapsed.
+
+require "json"
+require "time"
+require_relative "../gatekeeper/invites_file"
+
+LOG = InvitesFile::LOG
+abort "No access log yet (#{LOG})" unless File.exist?(LOG)
+
+def parse(line)
+  JSON.parse(line)
+rescue JSON::ParserError
+  nil
+end
+
+def local(at) = Time.parse(at).localtime.strftime("%a %b %-d %-l:%M%P")
+
+def describe(e)
+  what = case e["event"]
+         when "play" then "played #{e['game']}"
+         when "menu" then "opened the menu"
+         when "online" then "went online"
+         when "join" then "opened their invite link"
+         when "denied" then "was turned away#{" from #{e['game']}" if e['game']}"
+         when "bad-link" then "tried a dead invite link"
+         else e["event"]
+         end
+  format("%-22s %-12s %s  (%s, %s)", local(e["at"]), e["who"] || e["ip"], what, e["device"], e["ip"])
+end
+
+args = ARGV.dup
+if args.delete("-f")
+  File.open(LOG) do |f|
+    f.seek(0, IO::SEEK_END)
+    loop { (line = f.gets) ? (e = parse(line)) && puts(describe(e)) : sleep(0.5) }
+  end
+end
+
+events = File.foreach(LOG).filter_map { |l| parse(l) }
+
+if args.delete("--denied")
+  denied = events.select { |e| %w[denied bad-link].include?(e["event"]) }
+  puts "Nobody's been turned away." if denied.empty?
+  denied.group_by { |e| e["ip"] }.each do |ip, es|
+    puts format("%-40s %3d times, last %s (%s)", ip, es.size, local(es.last["at"]), es.map { |e| e["device"] }.uniq.join(", "))
+  end
+  exit
+end
+
+if (name = args.first)
+  name = InvitesFile.normalize(name)
+  mine = events.select { |e| e["who"] == name }
+  abort "No activity for #{name}" if mine.empty?
+  mine.last(50).each { |e| puts describe(e) }
+  exit
+end
+
+invited = InvitesFile.load.keys
+people = (invited + events.filter_map { |e| e["who"] }).uniq.sort
+puts format("%-20s %-22s %-18s %s", "WHO", "LAST SEEN", "DEVICES", "PLAYS")
+people.each do |who|
+  mine = events.select { |e| e["who"] == who }
+  last = mine.last
+  plays = mine.select { |e| e["event"] == "play" }.group_by { |e| e["game"] }.map { |g, es| "#{g} ×#{es.size}" }
+  status = invited.include?(who) ? "" : " (revoked)"
+  puts format("%-20s %-22s %-18s %s", who + status, last ? local(last["at"]) : "never",
+              mine.map { |e| e["device"] }.uniq.join(", "), plays.join(", "))
+end

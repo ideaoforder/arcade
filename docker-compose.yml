@@ -3,9 +3,10 @@
 #   cp .env.example .env   # then edit the secrets
 #   docker compose up -d
 #
-# Everything is served from one origin:
+# Everything is served from one origin, behind invite links (gatekeeper):
 #   http(s)://SITE/            -> static game builds in ./games
 #   http(s)://SITE/v2/*, /ws   -> Nakama API + realtime socket
+#   http(s)://SITE/join/<token> -> invite link (bin/invite <name>)
 # Nakama admin console is bound to localhost only: http://127.0.0.1:7351
 
 services:
@@ -60,11 +61,26 @@ services:
       timeout: 5s
       retries: 5
 
+  gatekeeper:
+    # Invite links + access log (gatekeeper/gatekeeper.rb, standard library only).
+    # Manage invites from the host: bin/invite, bin/revoke, bin/access.
+    image: ruby:3.3-alpine
+    restart: unless-stopped
+    command: ["ruby", "/app/gatekeeper.rb"]
+    environment:
+      GATE: ${GATE:-on}                # "off" lets everyone in (still logs)
+      GATE_SECRET: ${GATE_SECRET:?set GATE_SECRET in .env (bin/gen-secrets)}
+      GATE_CONTACT: ${GATE_CONTACT:-}  # "Ask <this> for an invite link"
+    volumes:
+      - ./gatekeeper:/app:ro
+      - ./data/gate:/data              # invites.yml (from bin/invite) + access.log
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
     depends_on:
       - nakama
+      - gatekeeper
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-:8080}
     ports:

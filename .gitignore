@@ -3,3 +3,4 @@
 /games/*/
 !/games/nakama-test/
 /games/games.json
+/data/
