@@ -82,13 +82,15 @@ services:
     depends_on:
       - nakama
       - gatekeeper
+    # --watch: Caddy reloads itself when caddy/Caddyfile changes (no restart after a pull).
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile", "--watch"]
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-:8080}
     ports:
       - "${HTTP_PORT:-8080}:8080"
       # For a public domain with HTTPS, also run with docker-compose.public.yml
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy:/etc/caddy:ro          # a folder, not the file: edits and git pulls show up live
       - ./games:/srv:ro
       - caddy_data:/data
       - caddy_config:/config
