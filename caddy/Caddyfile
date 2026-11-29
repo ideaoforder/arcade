@@ -8,6 +8,10 @@
 	# The container can't install Caddy's local CA into anyone's trust store anyway;
 	# bin/lan-https hands devices the certificate instead.
 	skip_install_trust
+	# Browsers send no server name (SNI) for a bare IP, and inside Docker the IP a connection
+	# arrives on is the container's, not the LAN's, so tell Caddy which certificate to use.
+	# bin/lan-https sets ARCADE_SNI to the LAN IP; elsewhere every client sends SNI anyway.
+	default_sni {$ARCADE_SNI:localhost}
 }
 
 (tls-auto) {
