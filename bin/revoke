@@ -1,0 +1,12 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# bin/revoke grandma   removes grandma's invite; her link and every device she
+#                      opened it on stop working on the next request.
+
+require_relative "../gatekeeper/invites_file"
+
+name = InvitesFile.normalize(ARGV.first || abort("usage: bin/revoke <name>"))
+removed = InvitesFile.update { |invites| invites.delete(name) }
+abort "No invite for #{name}" unless removed
+puts "Revoked #{name}"

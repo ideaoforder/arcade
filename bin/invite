@@ -1,0 +1,43 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Invite links for the arcade (see gatekeeper/).
+#
+#   bin/invite                 list invitees
+#   bin/invite grandma         print grandma's link (creating it if needed), plus a QR code
+#   bin/invite grandma --new   new link for grandma; her old link and devices stop working
+#
+# Links point at ARCADE_URL (in .env or the environment) if set, otherwise at
+# https://SITE_ADDRESS, or http://<this machine's LAN IP>:HTTP_PORT in LAN mode.
+# QR codes need `qrencode` (brew install qrencode).
+
+require_relative "../gatekeeper/invites_file"
+
+args = ARGV.dup
+rotate = args.delete("--new")
+name = args.shift
+
+if name.nil?
+  invites = InvitesFile.load
+  if invites.empty?
+    puts "No invites yet. bin/invite <name>"
+  else
+    invites.each { |n, v| puts format("%-16s invited %s", n, v["created"]) }
+  end
+  exit
+end
+
+name = InvitesFile.normalize(name)
+created = InvitesFile.update do |invites|
+  existed = invites.key?(name)
+  if !existed || rotate
+    invites[name] = { "token" => InvitesFile.new_token, "created" => (invites.dig(name, "created") || Date.today.to_s) }
+    invites[name]["rotated"] = Date.today.to_s if existed
+  end
+  !existed
+end
+
+url = "#{InvitesFile.base_url}/join/#{InvitesFile.load.dig(name, 'token')}"
+puts(created ? "Invited #{name}:" : rotate ? "New link for #{name} (the old one no longer works):" : "#{name}'s link:")
+puts url
+system("qrencode", "-t", "ANSIUTF8", "-m", "1", url) if system("command -v qrencode >/dev/null 2>&1")
