@@ -88,6 +88,7 @@ services:
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-:8080}
       ARCADE_TLS: ${ARCADE_TLS:-auto}  # "internal" = HTTPS on the LAN with Caddy's own CA (bin/lan-https)
+      ARCADE_SNI: ${ARCADE_SNI:-localhost}  # the LAN IP in that mode (bin/lan-https)
     ports:
       - "${HTTP_PORT:-8080}:8080"
       - "8443:8443"                    # LAN HTTPS (bin/lan-https); unused otherwise

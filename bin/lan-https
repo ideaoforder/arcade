@@ -24,6 +24,7 @@ end
 if arg == "off"
   InvitesFile.set_env("SITE_ADDRESS", ":8080")
   InvitesFile.set_env("ARCADE_TLS", "auto")
+  InvitesFile.set_env("ARCADE_SNI", "localhost")
   sh("docker", "compose", "up", "-d", "caddy")
   puts "LAN HTTPS off. The arcade is back on http://#{InvitesFile.lan_ip}:8080"
   puts "Invite links changed host: run bin/invite <name> and open the new link."
@@ -37,6 +38,7 @@ abort "#{ip} doesn't look like an IPv4 address" unless ip.match?(/\A\d{1,3}(\.\d
 site = "https://#{ip}:8443"
 InvitesFile.set_env("SITE_ADDRESS", site)
 InvitesFile.set_env("ARCADE_TLS", "internal")
+InvitesFile.set_env("ARCADE_SNI", ip)
 sh("docker", "compose", "up", "-d", "caddy")
 
 # Caddy creates its CA on startup; give it a moment.
