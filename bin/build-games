@@ -8,6 +8,11 @@
 # from the repo root as `.arcade/build <out_dir>` and must leave a playable game
 # (with index.html at the top) in <out_dir>.
 #
+# Optional menu metadata lives next to it:
+#   .arcade/game.yml (or .yaml / .json)   title, tagline, players, controls, ...
+#   .arcade/cover.png (or .jpg / .webp / .svg)
+# Both are copied to games/_meta/, and games/games.json lists every game for the menu.
+#
 #   bin/build-games              # every game
 #   bin/build-games mr-mole      # just one
 #   bin/build-games --index      # only rebuild the index page
@@ -16,11 +21,17 @@ require "yaml"
 require "fileutils"
 require "erb"
 require "shellwords"
+require "json"
+include ERB::Util
 
 ROOT     = File.expand_path("..", __dir__)
 GAMES    = File.join(ROOT, "games")
 CACHE    = File.join(ROOT, ".cache")
+META     = File.join(GAMES, "_meta")
 MANIFEST = YAML.load_file(File.join(ROOT, "games.yml"))
+
+META_KEYS   = %w[title tagline description players online controls color tags].freeze
+COVER_EXTS  = %w[png jpg jpeg webp svg].freeze
 
 def sh!(cmd, dir)
   puts "  $ #{cmd}"
@@ -62,7 +73,44 @@ def build(key, game)
   dest = File.join(GAMES, key)
   FileUtils.rm_rf(dest)
   FileUtils.mv(tmp, dest)
+  install_meta(key, src)
   puts "  ✔ installed → games/#{key}/"
+end
+
+# Copies .arcade/game.{yml,yaml,json} and .arcade/cover.* into games/_meta/.
+def install_meta(key, src)
+  FileUtils.mkdir_p(META)
+  Dir[File.join(META, "#{key}.*")].each { |f| FileUtils.rm_f(f) }
+
+  meta = {}
+  if (file = %w[yml yaml json].map { |e| File.join(src, ".arcade", "game.#{e}") }.find { |f| File.exist?(f) })
+    meta = YAML.safe_load_file(file) || {}   # JSON is YAML, so one parser covers both
+    abort("  ✘ #{file} must be a mapping") unless meta.is_a?(Hash)
+    unknown = meta.keys - META_KEYS
+    warn("  ! #{File.basename(file)}: ignoring unknown keys #{unknown.join(', ')}") if unknown.any?
+    meta = meta.slice(*META_KEYS)
+  end
+
+  if (cover = COVER_EXTS.map { |e| File.join(src, ".arcade", "cover.#{e}") }.find { |f| File.exist?(f) })
+    name = "#{key}#{File.extname(cover)}"
+    FileUtils.cp(cover, File.join(META, name))
+    meta["cover"] = "_meta/#{name}"
+  end
+
+  File.write(File.join(META, "#{key}.json"), JSON.pretty_generate(meta))
+end
+
+def menu_entries
+  MANIFEST.map do |key, game|
+    meta_file = File.join(META, "#{key}.json")
+    meta = File.exist?(meta_file) ? JSON.parse(File.read(meta_file)) : {}
+    meta.merge(
+      "key"   => key,
+      "title" => meta["title"] || game["title"] || key,
+      "url"   => "#{key}/",
+      "built" => File.exist?(File.join(GAMES, key, "index.html"))
+    )
+  end
 end
 
 INDEX = ERB.new(<<~HTML, trim_mode: "-")
@@ -71,23 +119,60 @@ INDEX = ERB.new(<<~HTML, trim_mode: "-")
   <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <title>Arcade</title>
   <style>
-    body { font-family: system-ui, sans-serif; background: #1b1b2f; color: #f4f4f8; max-width: 32rem; margin: 3rem auto; padding: 0 1rem; }
-    h1 { font-size: 2rem; }
-    a { display: block; padding: 1rem 1.25rem; margin: .75rem 0; border-radius: .75rem; background: #2e2e4f; color: inherit; text-decoration: none; font-size: 1.25rem; }
-    a:hover { background: #3d3d6b; }
-    a.missing { opacity: .4; pointer-events: none; }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; background: #1b1b2f; color: #f4f4f8; max-width: 64rem; margin: 0 auto; padding: 2rem 1rem; }
+    header { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+    h1 { font-size: 2.25rem; margin: 0 0 1rem; }
     #status, small { opacity: .7; font-size: .9rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 1.25rem; }
+    .card { display: flex; flex-direction: column; border-radius: 1rem; overflow: hidden; background: #2e2e4f; color: inherit; text-decoration: none; transition: transform .12s, background .12s; }
+    .card:hover, .card:focus-visible { transform: translateY(-3px); background: #3d3d6b; outline: none; }
+    .card.missing { opacity: .4; pointer-events: none; }
+    .cover { aspect-ratio: 16 / 9; background: var(--c, #44446e); display: grid; place-items: center; font-size: 4rem; font-weight: 700; color: #fff8; }
+    .cover img { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
+    .body { padding: .9rem 1.1rem 1.1rem; }
+    .body h2 { margin: 0; font-size: 1.35rem; }
+    .body p { margin: .35rem 0 0; opacity: .8; line-height: 1.35; }
+    .chips { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .75rem; }
+    .chip { font-size: .8rem; padding: .2rem .55rem; border-radius: 999px; background: #ffffff1a; }
+    .chip.online { background: #3f9f6a; }
+    footer { margin-top: 2rem; }
+    footer a { color: inherit; opacity: .6; }
   </style>
   </head>
   <body>
-    <h1>Arcade</h1>
-    <p id="status">Checking server…</p>
-  <%- games.each do |key, title, built| -%>
-    <a href="<%= key %>/"<%= ' class="missing"' unless built %>><%= ERB::Util.h(title) %><%= ' <small>(not built)</small>' unless built %></a>
+    <header>
+      <h1>Arcade</h1>
+      <p id="status">Checking server…</p>
+    </header>
+    <main class="grid">
+  <%- games.each do |g| -%>
+      <a class="card<%= ' missing' unless g['built'] %>" href="<%= h g['url'] %>" style="--c: <%= h(g['color'] || '#44446e') %>">
+        <div class="cover"><% if g['cover'] %><img src="<%= h g['cover'] %>" alt=""><% else %><%= h g['title'][0] %><% end %></div>
+        <div class="body">
+          <h2><%= h g['title'] %><%= ' <small>(not built)</small>' unless g['built'] %></h2>
+  <%- if g['tagline'] -%>
+          <p><%= h g['tagline'] %></p>
   <%- end -%>
-    <a href="nakama-test/">Network test</a>
+          <div class="chips">
+  <%- if g['players'] -%>
+            <span class="chip"><%= h g['players'] %> <%= g['players'].to_s == '1' ? 'player' : 'players' %></span>
+  <%- end -%>
+  <%- if g['online'] -%>
+            <span class="chip online">Online</span>
+  <%- end -%>
+  <%- Array(g['controls']).each do |c| -%>
+            <span class="chip"><%= h CONTROL_LABELS.fetch(c.to_s, c.to_s) %></span>
+  <%- end -%>
+          </div>
+        </div>
+      </a>
+  <%- end -%>
+    </main>
+    <footer><a href="nakama-test/">Network test</a></footer>
     <script>
       fetch("/healthcheck").then(r => {
         document.getElementById("status").textContent = r.ok ? "Server online ✓" : "Server problem";
@@ -97,10 +182,13 @@ INDEX = ERB.new(<<~HTML, trim_mode: "-")
   </html>
 HTML
 
+CONTROL_LABELS = { "gamepad" => "🎮 Controller", "keyboard" => "⌨️ Keyboard", "touch" => "👆 Touch", "mouse" => "🖱️ Mouse" }.freeze
+
 def write_index
-  games = MANIFEST.map { |k, g| [k, g.fetch("title", k), File.exist?(File.join(GAMES, k, "index.html"))] }
+  games = menu_entries
+  File.write(File.join(GAMES, "games.json"), JSON.pretty_generate(games))
   File.write(File.join(GAMES, "index.html"), INDEX.result_with_hash(games: games))
-  puts "✔ games/index.html"
+  puts "✔ games/index.html, games/games.json"
 end
 
 args = ARGV.dup
