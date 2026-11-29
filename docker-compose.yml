@@ -56,6 +56,7 @@ services:
       - ./nakama:/nakama/data          # config.yml + server modules (modules/*.js|.lua)
     ports:
       - "127.0.0.1:7351:7351"          # admin console, local only
+      - "127.0.0.1:7350:7350"          # API, local only (test/sessions.mjs); players go through Caddy
     healthcheck:
       test: ["CMD", "/nakama/nakama", "healthcheck"]
       interval: 10s
