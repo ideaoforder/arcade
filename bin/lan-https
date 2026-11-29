@@ -1,0 +1,91 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# HTTPS on your home network, so Godot games run on the iPad before there's a server.
+# Caddy acts as its own certificate authority (CA); each device trusts that CA once.
+#
+#   bin/lan-https                  turn on, on this Mac's LAN IP: https://<ip>:8443
+#   bin/lan-https 192.168.7.27     ... on a specific IP
+#   bin/lan-https off              back to plain http://<ip>:8080
+#
+# Turning it on: updates .env (SITE_ADDRESS, ARCADE_TLS), restarts Caddy, saves the CA
+# certificate to data/caddy-root.crt, offers to trust it on this Mac, and prints the
+# iPad steps. Re-running is safe. The CA lives in Caddy's volume and lasts 10 years.
+
+require_relative "../gatekeeper/invites_file"
+
+Dir.chdir(InvitesFile::ROOT)
+arg = ARGV.first
+
+def sh(*cmd)
+  system(*cmd) || abort("✘ failed: #{cmd.join(' ')}")
+end
+
+if arg == "off"
+  InvitesFile.set_env("SITE_ADDRESS", ":8080")
+  InvitesFile.set_env("ARCADE_TLS", "auto")
+  sh("docker", "compose", "up", "-d", "caddy")
+  puts "LAN HTTPS off. The arcade is back on http://#{InvitesFile.lan_ip}:8080"
+  puts "Invite links changed host: run bin/invite <name> and open the new link."
+  exit
+end
+
+ip = arg || InvitesFile.lan_ip
+abort "Couldn't work out this Mac's LAN IP; pass it: bin/lan-https 192.168.x.y" if ip == "localhost"
+abort "#{ip} doesn't look like an IPv4 address" unless ip.match?(/\A\d{1,3}(\.\d{1,3}){3}\z/)
+
+site = "https://#{ip}:8443"
+InvitesFile.set_env("SITE_ADDRESS", site)
+InvitesFile.set_env("ARCADE_TLS", "internal")
+sh("docker", "compose", "up", "-d", "caddy")
+
+# Caddy creates its CA on startup; give it a moment.
+cert = nil
+20.times do
+  cert = `docker compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt 2>/dev/null`
+  break if cert.include?("BEGIN CERTIFICATE")
+  sleep 0.5
+end
+abort "✘ Caddy didn't create its certificate authority; check: docker compose logs caddy" unless cert.include?("BEGIN CERTIFICATE")
+FileUtils.mkdir_p("data")
+File.write("data/caddy-root.crt", cert)
+
+ca_url = "http://#{ip}:8080/ca.crt"
+puts <<~TEXT
+
+  ✔ The arcade is on #{site}
+
+  This Mac:
+TEXT
+
+if RUBY_PLATFORM.include?("darwin")
+  trusted = system("security verify-cert -c data/caddy-root.crt >/dev/null 2>&1")
+  if trusted
+    puts "  Already trusts Caddy's certificate."
+  else
+    print "  Trust Caddy's certificate on this Mac? It asks for your password. [Y/n] "
+    if $stdin.gets.to_s.strip.downcase != "n"
+      sh("sudo", "security", "add-trusted-cert", "-d", "-r", "trustRoot",
+         "-k", "/Library/Keychains/System.keychain", "data/caddy-root.crt")
+      puts "  ✔ Trusted. Quit and reopen your browser."
+    else
+      puts "  Skipped. Later: sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain data/caddy-root.crt"
+    end
+  end
+end
+
+puts <<~TEXT
+
+  Each iPad (once):
+    1. In Safari, open #{ca_url}  (QR code below) and tap Allow.
+    2. Settings → Profile Downloaded → Install (enter the iPad passcode) → Install → Done.
+    3. Settings → General → About → Certificate Trust Settings →
+       turn on "Caddy Local Authority". This step is easy to miss; without it nothing works.
+
+TEXT
+system("qrencode", "-t", "ANSIUTF8", "-m", "1", ca_url) if system("command -v qrencode >/dev/null 2>&1")
+puts <<~TEXT
+
+  Then send everyone their link again (the address changed):  bin/invite <name>
+  If this Mac's IP changes (new network, DHCP), run bin/lan-https again.
+TEXT

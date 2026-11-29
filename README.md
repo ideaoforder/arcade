@@ -35,6 +35,12 @@ open http://localhost:8080
   `bin/build-games` copies these to `games/_meta/` and writes `games/games.json` (every game, merged with
   `games.yml`) alongside the menu, so a fancier client-side menu can use it later.
 
+**HTTPS at home** (Godot web builds refuse to run without HTTPS, except on `localhost`):
+`bin/lan-https` switches the arcade to `https://<your Mac's LAN IP>:8443` using Caddy's own certificate
+authority. It offers to trust that on the Mac and prints the one-time iPad steps (download
+`http://<ip>:8080/ca.crt`, install the profile, then turn it on under Certificate Trust Settings).
+`bin/lan-https off` goes back to plain HTTP. Re-run it if the Mac's IP changes.
+
 **Public mode** (a VPS, later the NAS): set `SITE_ADDRESS=games.yourdomain.com` in `.env`, then
 `docker compose -f docker-compose.yml -f docker-compose.public.yml up -d`. Caddy gets the certificate on its own.
 

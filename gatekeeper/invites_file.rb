@@ -49,16 +49,30 @@ module InvitesFile
     end
   end
 
+  # Sets KEY=value in .env, replacing an existing line or appending one.
+  def set_env(key, value)
+    file = File.join(ROOT, ".env")
+    lines = File.exist?(file) ? File.readlines(file, chomp: true) : []
+    i = lines.index { |l| l.start_with?("#{key}=") }
+    i ? lines[i] = "#{key}=#{value}" : lines << "#{key}=#{value}"
+    File.write(file, lines.join("\n") + "\n")
+    @env = nil
+  end
+
   def base_url
     return env["ARCADE_URL"].chomp("/") unless env["ARCADE_URL"].to_s.empty?
 
     site = env["SITE_ADDRESS"].to_s
+    return site.chomp("/") if site.match?(%r{\Ahttps?://})          # https://192.168.7.27:8443
     return "https://#{site}" unless site.empty? || site.start_with?(":")
 
     "http://#{lan_ip}:#{env.fetch('HTTP_PORT', '8080')}"
   end
 
+  # The Mac's Wi-Fi/Ethernet address if it has one (skips Docker/VPN bridges), else any private one.
   def lan_ip
-    Socket.ip_address_list.find { |a| a.ipv4_private? }&.ip_address || "localhost"
+    mac = %w[en0 en1].lazy.map { |i| `ipconfig getifaddr #{i} 2>/dev/null`.strip }.find { |ip| !ip.empty? }
+    mac || Socket.ip_address_list.find { |a| a.ipv4_private? && !a.ip_address.start_with?("172.") }&.ip_address ||
+      Socket.ip_address_list.find(&:ipv4_private?)&.ip_address || "localhost"
   end
 end
