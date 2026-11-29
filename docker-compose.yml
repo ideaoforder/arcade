@@ -50,7 +50,8 @@ services:
           --runtime.http_key "${NAKAMA_HTTP_KEY:?set NAKAMA_HTTP_KEY}" \
           --console.username "${NAKAMA_CONSOLE_USER:-admin}" \
           --console.password "${NAKAMA_CONSOLE_PASSWORD:?set NAKAMA_CONSOLE_PASSWORD}" \
-          --console.signing_key "${NAKAMA_CONSOLE_SIGNING_KEY:?set NAKAMA_CONSOLE_SIGNING_KEY}"
+          --console.signing_key "${NAKAMA_CONSOLE_SIGNING_KEY:?set NAKAMA_CONSOLE_SIGNING_KEY}" \
+          --runtime.env "GATE_SECRET=${GATE_SECRET:?set GATE_SECRET}"   # nakama/modules/arcade.js checks /gate/token with it
     volumes:
       - ./nakama:/nakama/data          # config.yml + server modules (modules/*.js|.lua)
     ports:

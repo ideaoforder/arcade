@@ -12,6 +12,8 @@
 #   GET /auth          200 or 403 (Caddy calls this for every request)
 #   GET /join/<token>  sets the cookie and redirects to /
 #   GET /gate/me       {"name": "grandma"} for games that want to know who's playing
+#   GET /gate/token    {"name", "token", "expires"}: a short-lived token the game passes to
+#                      Nakama's authenticateCustom (checked by nakama/modules/arcade.js)
 
 require "socket"
 require "openssl"
@@ -30,6 +32,7 @@ CONTACT  = ENV["GATE_CONTACT"].to_s.strip
 PORT     = Integer(ENV.fetch("PORT", "9292"))
 COOKIE   = "arcade_invite"
 MAX_AGE  = 400 * 24 * 3600  # browsers cap cookies at 400 days
+TOKEN_TTL = 300  # seconds; only needs to last until the game signs in to Nakama
 LOG_GAP  = Integer(ENV.fetch("GATE_LOG_GAP", "600")) # seconds between repeat log lines
 
 abort "GATE_SECRET is not set" if SECRET.length < 16 && !OPEN
@@ -71,6 +74,13 @@ INVITE_LIST = Invites.new(INVITES)
 def sign(name, token) = OpenSSL::HMAC.hexdigest("SHA256", SECRET, "#{name}\n#{token}")
 
 def cookie_value(name, token) = "#{name}.#{sign(name, token)}"
+
+# Proof for Nakama that this invitee is signed in here. Same secret, different message.
+def nakama_token(name)
+  expires = Time.now.to_i + TOKEN_TTL
+  sig = OpenSSL::HMAC.hexdigest("SHA256", SECRET, "nakama\n#{name}\n#{expires}")
+  ["v1.#{name}.#{expires}.#{sig}", expires]
+end
 
 # The invitee a request's cookie belongs to, or nil (missing, forged, revoked).
 def invitee(headers)
@@ -191,6 +201,14 @@ def route(path, h)
   when "/gate/me"
     who = invitee(h)
     who ? respond(200, JSON.generate(name: who), type: "application/json") : respond(401, "{}", type: "application/json")
+
+  when "/gate/token"
+    who = invitee(h)
+    return respond(401, "{}", type: "application/json") unless who
+
+    token, expires = nakama_token(who)
+    respond(200, JSON.generate(name: who, token: token, expires: expires),
+            type: "application/json", headers: { "Cache-Control" => "no-store" })
 
   else
     respond(404, "not found")

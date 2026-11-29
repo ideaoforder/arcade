@@ -68,6 +68,11 @@ bin/access -f              # live
 
 Games can ask who's playing: `fetch("/gate/me")` returns `{"name": "grandma"}`.
 
+**Nakama sign-in is the invite.** A game gets a 5-minute signed token from `/gate/token` and passes it to
+Nakama's `authenticateCustom`. `nakama/modules/arcade.js` checks the signature (same `GATE_SECRET`) and signs
+them in as user `grandma` (custom ID `arcade:grandma`), the same account every time and on every device.
+Device, email and every other sign-in method are turned off.
+
 `data/` holds the invite tokens, so it's gitignored. Back it up with the rest of the server.
 
 ## How the games connect
@@ -84,7 +89,8 @@ The server only relays messages, so one client (the host) runs the real game.
 import { Client } from "@heroiclabs/nakama-js";
 const https = location.protocol === "https:";
 const client = new Client("family-games", location.hostname, location.port || (https ? "443" : "80"), https);
-const session = await client.authenticateDevice(deviceId, true);
+const { token } = await (await fetch("/gate/token")).json();   // needs the invite cookie
+const session = await client.authenticateCustom(token, true);   // you're now Nakama user "grandma"
 const socket = client.createSocket(https);
 await socket.connect(session, true);
 const match = await socket.createMatch(roomCode);
@@ -101,7 +107,11 @@ var https := JavaScriptBridge.eval("location.protocol") == "https:"
 var host: String = JavaScriptBridge.eval("location.hostname")
 var port := int(JavaScriptBridge.eval("location.port || (location.protocol=='https:' ? 443 : 80)"))
 var client := Nakama.create_client("family-games", host, port, "https" if https else "http")
-var session = await client.authenticate_device_async(OS.get_unique_id())
+var http := HTTPRequest.new()
+add_child(http)
+http.request("%s//%s/gate/token" % [JavaScriptBridge.eval("location.protocol"), JavaScriptBridge.eval("location.host")])
+var gate = JSON.parse_string((await http.request_completed)[3].get_string_from_utf8())
+var session = await client.authenticate_custom_async(gate.token, null, true)
 var socket := Nakama.create_socket_from(client)
 await socket.connect_async(session)
 var match = await socket.create_match_async(room_code)
@@ -114,5 +124,6 @@ For Godot's built-in `MultiplayerSpawner` / `MultiplayerSynchronizer` / RPCs, th
 
 ## Later
 
-- Server-side game logic: add TypeScript, Lua, or Go modules in `nakama/modules/`.
+- Server-side game logic: `nakama/modules/arcade.js` is the JS entry point (`runtime.js_entrypoint` in
+  `nakama/config.yml`); Lua and Go modules in `nakama/modules/` load alongside it.
 - Back up the `pgdata` volume. It holds accounts and any saved data.
