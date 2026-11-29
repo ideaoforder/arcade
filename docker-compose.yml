@@ -87,8 +87,10 @@ services:
     command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile", "--watch"]
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-:8080}
+      ARCADE_TLS: ${ARCADE_TLS:-auto}  # "internal" = HTTPS on the LAN with Caddy's own CA (bin/lan-https)
     ports:
       - "${HTTP_PORT:-8080}:8080"
+      - "8443:8443"                    # LAN HTTPS (bin/lan-https); unused otherwise
       # For a public domain with HTTPS, also run with docker-compose.public.yml
     volumes:
       - ./caddy:/etc/caddy:ro          # a folder, not the file: edits and git pulls show up live

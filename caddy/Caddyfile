@@ -1,34 +1,72 @@
-# SITE_ADDRESS defaults to ":8080" (plain HTTP, good for home LAN play).
-# Set it to a real domain (e.g. games.example.com) and Caddy fetches a
-# Let's Encrypt cert automatically, so browsers get https:// and wss://.
-{$SITE_ADDRESS}
+# Three modes, set in .env:
+#   LAN, plain HTTP   SITE_ADDRESS=:8080                                (the default)
+#   LAN, HTTPS        SITE_ADDRESS=https://<LAN IP>:8443  ARCADE_TLS=internal   (bin/lan-https)
+#   Public            SITE_ADDRESS=games.example.com      (Let's Encrypt, automatic)
+# Godot web builds need HTTPS (or localhost), so the iPad needs one of the last two.
 
-encode gzip zstd
-
-# Invite links: /join/<token> sets the invite cookie; /gate/me says who you are.
-@gate path /join/* /gate/*
-handle @gate {
-	reverse_proxy gatekeeper:9292
+{
+	# The container can't install Caddy's local CA into anyone's trust store anyway;
+	# bin/lan-https hands devices the certificate instead.
+	skip_install_trust
 }
 
-# Everything else (games, menu, Nakama) needs a valid invite cookie. The gatekeeper
-# answers 200 or a "you need an invite" page, and logs who played what.
-@guarded not path /join/* /gate/*
-forward_auth @guarded gatekeeper:9292 {
-	uri /auth
+(tls-auto) {
 }
 
-# Nakama REST API + realtime WebSocket (same origin: no CORS headaches)
-@nakama path /v2/* /ws* /healthcheck
-handle @nakama {
-	reverse_proxy nakama:7350
+(tls-internal) {
+	tls internal
 }
 
-# Static game builds: ./games/<game-name>/index.html
-handle {
-	root * /srv
-	# Only needed if you export Godot with threads enabled (default is off):
-	# header Cross-Origin-Opener-Policy same-origin
-	# header Cross-Origin-Embedder-Policy require-corp
-	file_server browse
+# Extra site blocks per mode. In LAN HTTPS mode, plain HTTP on :8080 serves the local
+# CA certificate (to install on iPads) and redirects everything else to HTTPS.
+(extra-auto) {
 }
+
+(extra-internal) {
+	http://:8080 {
+		handle /ca.crt {
+			root * /data/caddy/pki/authorities/local
+			rewrite * /root.crt
+			header Content-Type application/x-x509-ca-cert
+			file_server
+		}
+		handle {
+			redir https://{host}:8443{uri}
+		}
+	}
+}
+
+{$SITE_ADDRESS} {
+	import tls-{$ARCADE_TLS:auto}
+	encode gzip zstd
+
+	# Invite links: /join/<token> sets the invite cookie; /gate/me says who you are.
+	@gate path /join/* /gate/*
+	handle @gate {
+		reverse_proxy gatekeeper:9292
+	}
+
+	# Everything else (games, menu, Nakama) needs a valid invite cookie. The gatekeeper
+	# answers 200 or a "you need an invite" page, and logs who played what.
+	@guarded not path /join/* /gate/*
+	forward_auth @guarded gatekeeper:9292 {
+		uri /auth
+	}
+
+	# Nakama REST API + realtime WebSocket (same origin: no CORS headaches)
+	@nakama path /v2/* /ws* /healthcheck
+	handle @nakama {
+		reverse_proxy nakama:7350
+	}
+
+	# Static game builds: ./games/<game-name>/index.html
+	handle {
+		root * /srv
+		# Only needed if you export Godot with threads enabled (default is off):
+		# header Cross-Origin-Opener-Policy same-origin
+		# header Cross-Origin-Embedder-Policy require-corp
+		file_server browse
+	}
+}
+
+import extra-{$ARCADE_TLS:auto}
