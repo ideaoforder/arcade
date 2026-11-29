@@ -17,6 +17,23 @@ open http://localhost:8080
   Point an entry at a local checkout with `path:` while you're developing. Built games are gitignored.
 - Each game repo builds itself: an executable `.arcade/build <out_dir>` that leaves a playable game
   (with `index.html` at the top) in `<out_dir>`.
+- Optional menu metadata, also in the game's `.arcade/`:
+  - `cover.png` (or `.jpg` / `.webp` / `.svg`), shown 16:9
+  - `game.yml` (or `.json`):
+
+    ```yaml
+    title: Benji & Luna
+    tagline: Two cats take on Animal Control in a co-op beat 'em up.
+    players: 1-4                 # anything: 1, "2-4", ...
+    online: false                # true if it uses Nakama for network play
+    controls: [gamepad, keyboard, touch]   # also: mouse
+    color: "#3b2f6b"             # card color when there's no cover
+    tags: [co-op, brawler]
+    description: Longer text, for later.
+    ```
+
+  `bin/build-games` copies these to `games/_meta/` and writes `games/games.json` (every game, merged with
+  `games.yml`) alongside the menu, so a fancier client-side menu can use it later.
 
 **Public mode** (a VPS, later the NAS): set `SITE_ADDRESS=games.yourdomain.com` in `.env`, then
 `docker compose -f docker-compose.yml -f docker-compose.public.yml up -d`. Caddy gets the certificate on its own.
