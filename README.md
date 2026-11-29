@@ -80,8 +80,46 @@ Device, email and every other sign-in method are turned off.
 The games and the server share one origin: Caddy routes `/v2/*` and `/ws` to Nakama. Connect to the page's own host and port.
 The server key is `NAKAMA_SERVER_KEY` (`family-games` by default).
 
-Rooms are **named relayed matches**: `createMatch("couch")` puts everyone who uses that name in the same match.
-The server only relays messages, so one client (the host) runs the real game.
+### Sessions
+
+A **session** is one hosted game. The host's device runs the real game; everyone else sends input and
+draws what the host sends back. The server (`nakama/modules/arcade.js`) only relays, but it knows the
+host and the settings and enforces them.
+
+| Setting | Default | |
+|---|---|---|
+| `name` | "mark's game" | shown in the lobby |
+| `invite_only` + `invited` | off, `[]` | hidden from the lobby; only the host and the named invitees can join |
+| `drop_in` | on | joining while a game is in progress is allowed |
+| `seats` | 4 (max 8) | counts every local player: an iPad with two controllers takes two |
+
+```js
+const { match_id } = (await client.rpc(session, "session_create",
+  { game: "benji-and-luna", name: "Sunday brawl", seats: 4, drop_in: true })).payload;
+await socket.joinMatch(match_id, undefined, { seats: "2" });          // this device's players
+const { sessions } = (await client.rpc(session, "session_list", { game: "benji-and-luna" })).payload;
+// → [{ match_id, name, host, seats, seats_used, started, drop_in, invite_only, invited_me, mine, can_join }]
+```
+
+**Op codes 1–99 are the game's.** A guest's messages go only to the host; the host's go to every guest.
+Identify senders by `presence.session_id` against the players list (below), not `presence.username`.
+
+**Op codes 100+ are the arcade's** (JSON bodies):
+
+| Op | Direction | |
+|---|---|---|
+| 100 `SESSION` | server → all | settings, `players: [{session_id, user_id, name, seats, host}]`, `seats_used`, `started`, `host_away`; sent on every change |
+| 101 `SETTINGS` | host → server | any of `name`, `invite_only`, `invited`, `drop_in`, `seats` (ignored from guests) |
+| 102 `START` / 103 `LOBBY` | host → server | game in progress / back at the title (drop-in only matters while started) |
+| 104 `END` | host → server | end the session now |
+| 105 `ENDED` | server → all | `{reason}`: host ended it, host left, everyone left |
+
+A player who drops (Wi-Fi blip, app switch) can always rejoin, even with drop-in off or invite-only. If
+the host drops, guests see `host_away` and nobody new can join; back within 30 s and play resumes,
+otherwise the session ends. An empty session ends after 60 s.
+
+`cd test && npm install && GATE_SECRET=<from .env> npm test` runs the end-to-end checks against your
+local stack (~35 s).
 
 ### Phaser (`npm i @heroiclabs/nakama-js`)
 
@@ -93,7 +131,8 @@ const { token } = await (await fetch("/gate/token")).json();   // needs the invi
 const session = await client.authenticateCustom(token, true);   // you're now Nakama user "grandma"
 const socket = client.createSocket(https);
 await socket.connect(session, true);
-const match = await socket.createMatch(roomCode);
+const { match_id } = (await client.rpc(session, "session_create", { game: "benji-and-luna", seats: 4 })).payload;
+const match = await socket.joinMatch(match_id, undefined, { seats: "1" });
 socket.onmatchdata = ({ op_code, data, presence }) => { /* apply input/state */ };
 socket.sendMatchState(match.match_id, OP_INPUT, JSON.stringify(input));
 ```
@@ -114,7 +153,8 @@ var gate = JSON.parse_string((await http.request_completed)[3].get_string_from_u
 var session = await client.authenticate_custom_async(gate.token, null, true)
 var socket := Nakama.create_socket_from(client)
 await socket.connect_async(session)
-var match = await socket.create_match_async(room_code)
+var created = await client.rpc_async(session, "session_create", JSON.stringify({"game": "mr-mole", "seats": 2}))
+var match = await socket.join_match_async(JSON.parse_string(created.payload).match_id, {"seats": "1"})
 socket.received_match_state.connect(func(s): print(s.op_code, s.data))
 socket.send_match_state_async(match.match_id, OP_INPUT, JSON.stringify(input))
 ```

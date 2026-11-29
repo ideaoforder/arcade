@@ -1,0 +1,7 @@
+{
+  "name": "arcade-tests",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node sessions.mjs" },
+  "devDependencies": { "@heroiclabs/nakama-js": "^2.8.0" }
+}

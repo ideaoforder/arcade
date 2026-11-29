@@ -9,6 +9,7 @@ socket:
   max_message_size_bytes: 8192
   outgoing_queue_size: 64
 match:
+  label_update_interval_ms: 250    # lobby lists see seat/started changes within a quarter second
   input_queue_size: 128
   call_queue_size: 128
 runtime:
