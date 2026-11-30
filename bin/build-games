@@ -30,7 +30,7 @@ CACHE    = File.join(ROOT, ".cache")
 META     = File.join(GAMES, "_meta")
 MANIFEST = YAML.load_file(File.join(ROOT, "games.yml"))
 
-META_KEYS   = %w[title tagline description players online controls color tags].freeze
+META_KEYS   = %w[title tagline description players online controls color tags guest_hide].freeze
 COVER_EXTS  = %w[png jpg jpeg webp svg].freeze
 
 def sh!(cmd, dir)
@@ -73,8 +73,9 @@ def build(key, game)
   dest = File.join(GAMES, key)
   FileUtils.rm_rf(dest)
   FileUtils.mv(tmp, dest)
-  install_meta(key, src)
-  puts "  ✔ installed → games/#{key}/"
+  meta = install_meta(key, src)
+  inject_arcade(dest, meta) if meta["online"]
+  puts "  ✔ installed → games/#{key}/#{' (online: ' + online_mode(meta) + ')' if meta['online']}"
 end
 
 # Copies .arcade/game.{yml,yaml,json} and .arcade/cover.* into games/_meta/.
@@ -98,6 +99,20 @@ def install_meta(key, src)
   end
 
   File.write(File.join(META, "#{key}.json"), JSON.pretty_generate(meta))
+  meta
+end
+
+def online_mode(meta) = meta["online"] == true ? "mirror" : meta["online"].to_s
+
+# Online games get one script tag, first in <head> of the installed copy (never in the game's repo):
+# games/arcade/inject.js, which does nothing unless the lobby opened the page with ?session=….
+def inject_arcade(dest, meta)
+  file = File.join(dest, "index.html")
+  html = File.read(file)
+  return if html.include?("/arcade/inject.js")
+  tag = %(<script src="/arcade/inject.js" data-online="#{ERB::Util.h online_mode(meta)}" data-hide="#{ERB::Util.h meta['guest_hide'].to_s}"></script>)
+  html = html.match?(/<head[^>]*>/i) ? html.sub(/<head[^>]*>/i) { "#{$&}\n#{tag}" } : "#{tag}\n#{html}"
+  File.write(file, html)
 end
 
 def menu_entries
