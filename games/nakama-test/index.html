@@ -21,7 +21,7 @@
 </header>
 <canvas id="c"></canvas>
 <script type="module">
-import { Client } from "./nakama-js.js";
+import { Client } from "../arcade/nakama-js.js";
 
 // Must match NAKAMA_SERVER_KEY in .env (override with ?key=...)
 const SERVER_KEY = new URLSearchParams(location.search).get("key") || "family-games";

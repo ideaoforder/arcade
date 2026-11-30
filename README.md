@@ -86,6 +86,28 @@ Device, email and every other sign-in method are turned off.
 The games and the server share one origin: Caddy routes `/v2/*` and `/ws` to Nakama. Connect to the page's own host and port.
 The server key is `NAKAMA_SERVER_KEY` (`family-games` by default).
 
+### Lobby and `arcade/net.js`
+
+Games with `online: true` in their `.arcade/game.yml` open a **lobby** from the menu
+(`/arcade/lobby.html?game=<key>`): open sessions to join, a "Host a game" form (name, players, drop in,
+invite only with a pick list of invitees from `/gate/people`), and "Players on this device". It opens the
+game at `/<key>/?session=<id>&seats=<n>[&host=1]`.
+
+Games talk to the server only through `/arcade/net.js` (no Nakama code in the game):
+
+```js
+const { arcade, sessionFromUrl } = await import("/arcade/net.js");   // dynamic: solo play needs no server
+const me = await arcade();                    // signs in as your invitee
+const s = await me.join(sessionFromUrl());    // null when not opened from the lobby
+s.isHost; s.players; s.state                  // SESSION, below
+s.on("data", ({ op, from, json }) => …); s.on("state", …); s.on("ended", reason => …)
+s.send(op, objectOrStringOrBytes)             // ops 1–99; strings go as UTF-8
+s.start(); s.lobby(); s.settings({ drop_in: false }); s.end(); s.leave()
+```
+
+It reconnects and rejoins by itself (an iPad switching apps, Wi-Fi blips). Messages up to 64 KB
+(`socket.max_message_size_bytes`); split anything bigger.
+
 ### Sessions
 
 A **session** is one hosted game. The host's device runs the real game; everyone else sends input and
