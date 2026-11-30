@@ -81,32 +81,40 @@ Device, email and every other sign-in method are turned off.
 
 `data/` holds the invite tokens, so it's gitignored. Back it up with the rest of the server.
 
-## How the games connect
+## Arcade-ready games
 
-The games and the server share one origin: Caddy routes `/v2/*` and `/ws` to Nakama. Connect to the page's own host and port.
-The server key is `NAKAMA_SERVER_KEY` (`family-games` by default).
+A game needs **no arcade code**. It's arcade-ready if it's a web page that runs from `index.html` with relative
+paths (it's served at `/<key>/`). Optionally, its repo has an `.arcade/` folder:
 
-### Lobby and `arcade/net.js`
+| File | |
+|---|---|
+| `.arcade/game.yml` | `title`, `tagline`, `players: 1-4`, `controls`, `color`, `tags`, and `online` (below) |
+| `.arcade/cover.png` | the menu card's picture (or `.jpg` / `.webp` / `.svg`) |
+| `.arcade/build <out>` | only if it has a build step; otherwise the arcade copies it as is |
 
-Games with `online: true` in their `.arcade/game.yml` open a **lobby** from the menu
-(`/arcade/lobby.html?game=<key>`): open sessions to join, a "Host a game" form (name, players, drop in,
-invite only with a pick list of invitees from `/gate/people`), and "Players on this device". It opens the
-game at `/<key>/?session=<id>&seats=<n>[&host=1]`.
+**Online play** is the arcade's job. For a game with `online:` set, `bin/build-games` adds one tag to the
+*installed* copy's `<head>`, `<script src="/arcade/inject.js">`, which does nothing unless the lobby opened
+the page with `?session=…` (so the same copy plays solo). In a session, one device hosts and runs the game:
 
-Games talk to the server only through `/arcade/net.js` (no Nakama code in the game):
+- **Remote players are gamepads.** Each guest's controllers, keyboard (mapped to a standard pad) and
+  on-screen pad (touch screens without a controller) show up in the host's `navigator.getGamepads()`, so
+  any game that supports more than one gamepad gets remote players for free. Taps are held for two frames.
+- **Sound** is everything the host's page plays through Web Audio, streamed to guests over WebRTC
+  (`/arcade/ice.json` lists STUN/TURN servers; empty works on a LAN).
+- **The picture**, by mode:
+  - `online: mirror` (Phaser games): the host describes its Phaser scenes (images, sprites, text,
+    shapes, graphics, tile sprites, containers, cameras) ~30 times a second, changes only; guests redraw
+    them with smoothing. Sharp at any size, ~10–30 KB/s per guest.
+  - `online: video` (any canvas game, e.g. Godot): *coming next*, the canvas streamed as video.
+- `guest_hide: "#restart, #touch"` hides the game's own on-screen controls on guests (they'd do nothing).
 
-```js
-const { arcade, sessionFromUrl } = await import("/arcade/net.js");   // dynamic: solo play needs no server
-const me = await arcade();                    // signs in as your invitee
-const s = await me.join(sessionFromUrl());    // null when not opened from the lobby
-s.isHost; s.players; s.state                  // SESSION, below
-s.on("data", ({ op, from, json }) => …); s.on("state", …); s.on("ended", reason => …)
-s.send(op, objectOrStringOrBytes)             // ops 1–99; strings go as UTF-8
-s.start(); s.lobby(); s.settings({ drop_in: false }); s.end(); s.leave()
-```
+The lobby (`/arcade/lobby.html?game=<key>`, from the menu) lists sessions you can join and hosts new
+ones: name, players (defaults to the game's max), drop in, invite only (pick from `/gate/people`), and
+"players on this device". With drop-in off, the host's status line has a **Start** button: the arcade can't
+tell when a game begins, so the host says when to close the door.
 
-It reconnects and rejoins by itself (an iPad switching apps, Wi-Fi blips). Messages up to 64 KB
-(`socket.max_message_size_bytes`); split anything bigger.
+`/arcade/net.js` (sign-in, sessions, messages, reconnects) is what `play.js` and the lobby use; a game
+that wants its own netcode can use it too, but none has to.
 
 ### Sessions
 
@@ -148,47 +156,6 @@ otherwise the session ends. An empty session ends after 60 s.
 
 `cd test && npm install && GATE_SECRET=<from .env> npm test` runs the end-to-end checks against your
 local stack (~35 s).
-
-### Phaser (`npm i @heroiclabs/nakama-js`)
-
-```js
-import { Client } from "@heroiclabs/nakama-js";
-const https = location.protocol === "https:";
-const client = new Client("family-games", location.hostname, location.port || (https ? "443" : "80"), https);
-const { token } = await (await fetch("/gate/token")).json();   // needs the invite cookie
-const session = await client.authenticateCustom(token, true);   // you're now Nakama user "grandma"
-const socket = client.createSocket(https);
-await socket.connect(session, true);
-const { match_id } = (await client.rpc(session, "session_create", { game: "benji-and-luna", seats: 4 })).payload;
-const match = await socket.joinMatch(match_id, undefined, { seats: "1" });
-socket.onmatchdata = ({ op_code, data, presence }) => { /* apply input/state */ };
-socket.sendMatchState(match.match_id, OP_INPUT, JSON.stringify(input));
-```
-
-`games/nakama-test/index.html` is a complete working version of this.
-
-### Godot 4 (install the "Nakama" addon from the Asset Library)
-
-```gdscript
-var https := JavaScriptBridge.eval("location.protocol") == "https:"
-var host: String = JavaScriptBridge.eval("location.hostname")
-var port := int(JavaScriptBridge.eval("location.port || (location.protocol=='https:' ? 443 : 80)"))
-var client := Nakama.create_client("family-games", host, port, "https" if https else "http")
-var http := HTTPRequest.new()
-add_child(http)
-http.request("%s//%s/gate/token" % [JavaScriptBridge.eval("location.protocol"), JavaScriptBridge.eval("location.host")])
-var gate = JSON.parse_string((await http.request_completed)[3].get_string_from_utf8())
-var session = await client.authenticate_custom_async(gate.token, null, true)
-var socket := Nakama.create_socket_from(client)
-await socket.connect_async(session)
-var created = await client.rpc_async(session, "session_create", JSON.stringify({"game": "mr-mole", "seats": 2}))
-var match = await socket.join_match_async(JSON.parse_string(created.payload).match_id, {"seats": "1"})
-socket.received_match_state.connect(func(s): print(s.op_code, s.data))
-socket.send_match_state_async(match.match_id, OP_INPUT, JSON.stringify(input))
-```
-
-For Godot's built-in `MultiplayerSpawner` / `MultiplayerSynchronizer` / RPCs, the addon includes a
-`NakamaMultiplayerBridge` that plugs Nakama in as the `multiplayer_peer`.
 
 ## Later
 
