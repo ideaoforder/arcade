@@ -107,7 +107,7 @@ def menu_entries
     meta.merge(
       "key"   => key,
       "title" => meta["title"] || game["title"] || key,
-      "url"   => "#{key}/",
+      "url"   => meta["online"] ? "arcade/lobby.html?game=#{key}" : "#{key}/",  # online games open their lobby
       "built" => File.exist?(File.join(GAMES, key, "index.html"))
     )
   end

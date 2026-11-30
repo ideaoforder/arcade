@@ -2,5 +2,6 @@
 .cache/
 /games/*/
 !/games/nakama-test/
+!/games/arcade/
 /games/games.json
 /data/

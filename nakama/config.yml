@@ -6,8 +6,9 @@ session:
   token_expiry_sec: 86400          # 1 day; kids shouldn't get logged out mid-game
   refresh_token_expiry_sec: 2592000 # 30 days
 socket:
-  max_message_size_bytes: 8192
-  outgoing_queue_size: 64
+  max_message_size_bytes: 65536     # a full screen snapshot from a host can run past 8 KB
+
+  outgoing_queue_size: 256         # ~8 s of 30 Hz snapshots before a slow guest is dropped
 match:
   label_update_interval_ms: 250    # lobby lists see seat/started changes within a quarter second
   input_queue_size: 128

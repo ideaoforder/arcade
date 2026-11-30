@@ -12,6 +12,7 @@
 #   GET /auth          200 or 403 (Caddy calls this for every request)
 #   GET /join/<token>  sets the cookie and redirects to /
 #   GET /gate/me       {"name": "grandma"} for games that want to know who's playing
+#   GET /gate/people   {"people": ["grandma", …]}: everyone invited, for "invite only" pickers
 #   GET /gate/token    {"name", "token", "expires"}: a short-lived token the game passes to
 #                      Nakama's authenticateCustom (checked by nakama/modules/arcade.js)
 
@@ -49,6 +50,7 @@ class Invites
   end
 
   def name_for_token(token) = (reload; @by_token[token])
+  def names                 = (reload; @by_name.keys.sort)
   def token_for(name)       = (reload; @by_name[name])
 
   private
@@ -201,6 +203,11 @@ def route(path, h)
   when "/gate/me"
     who = invitee(h)
     who ? respond(200, JSON.generate(name: who), type: "application/json") : respond(401, "{}", type: "application/json")
+
+  when "/gate/people"
+    return respond(401, "{}", type: "application/json") unless invitee(h)
+
+    respond(200, JSON.generate(people: INVITE_LIST.names), type: "application/json")
 
   when "/gate/token"
     who = invitee(h)

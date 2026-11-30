@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Lobby · Arcade</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, sans-serif; background: #1b1b2f; color: #f4f4f8; max-width: 44rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+  a { color: inherit; }
+  header { display: flex; gap: 1rem; align-items: center; margin-bottom: 1.25rem; }
+  header img { width: 7rem; aspect-ratio: 16/9; object-fit: cover; border-radius: .6rem; image-rendering: pixelated; background: var(--c, #44446e); }
+  header h1 { margin: 0; font-size: 1.8rem; }
+  header p { margin: .2rem 0 0; opacity: .7; }
+  nav { display: flex; gap: 1rem; font-size: .95rem; margin-bottom: 1.5rem; opacity: .8; }
+  h2 { font-size: 1.15rem; margin: 1.75rem 0 .6rem; }
+  .panel { background: #2e2e4f; border-radius: 1rem; padding: 1rem 1.1rem; }
+  .session { display: flex; align-items: center; gap: .9rem; padding: .85rem 1rem; border-radius: .8rem; background: #2e2e4f; margin-bottom: .6rem; }
+  .session .info { flex: 1; min-width: 0; }
+  .session b { font-size: 1.1rem; }
+  .session .meta { opacity: .75; font-size: .9rem; margin-top: .15rem; }
+  .chip { font-size: .75rem; padding: .1rem .5rem; border-radius: 999px; background: #ffffff1a; margin-left: .3rem; }
+  .chip.you { background: #3f9f6a; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: .7rem; padding: .75rem 1.2rem; background: #6c63ff; color: #fff; cursor: pointer; min-height: 3rem; }
+  button:disabled { background: #44446e; color: #ffffff80; cursor: default; }
+  button.small { padding: .4rem .8rem; min-height: 2.2rem; font-size: .9rem; }
+  .empty { opacity: .6; padding: .5rem 0; }
+  label { display: block; margin: .7rem 0; }
+  label.check { display: flex; align-items: center; gap: .6rem; font-size: 1.05rem; }
+  input[type=text], select { font: inherit; width: 100%; padding: .65rem .8rem; border-radius: .6rem; border: 1px solid #ffffff30; background: #1b1b2f; color: inherit; margin-top: .3rem; }
+  input[type=checkbox] { width: 1.4rem; height: 1.4rem; accent-color: #6c63ff; }
+  .people { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: .2rem .8rem; padding-left: 2rem; }
+  .people label { margin: .3rem 0; font-size: 1rem; }
+  .stepper { display: flex; align-items: center; gap: .8rem; }
+  .stepper button { width: 3rem; padding: 0; font-size: 1.4rem; }
+  .stepper output { font-size: 1.4rem; font-weight: 700; min-width: 1.5rem; text-align: center; }
+  .hint { opacity: .65; font-size: .9rem; margin: .3rem 0 0; }
+  #error { color: #ff8b8b; min-height: 1.2rem; }
+</style>
+</head>
+<body>
+  <header>
+    <img id="cover" alt="">
+    <div><h1 id="title">Lobby</h1><p id="tagline"></p></div>
+  </header>
+  <nav><a href="/">← Arcade</a><a id="solo" href="#">Play on my own</a></nav>
+
+  <section class="panel">
+    <div class="stepper">
+      <span style="flex:1">Players on this device<p class="hint">One per controller (or keyboard side) here.</p></span>
+      <button type="button" id="fewer" aria-label="fewer">−</button>
+      <output id="devicePlayers">1</output>
+      <button type="button" id="more" aria-label="more">+</button>
+    </div>
+  </section>
+
+  <h2>Join a game</h2>
+  <div id="sessions"><p class="empty">Looking…</p></div>
+
+  <h2>Host a game</h2>
+  <form id="host" class="panel">
+    <label>Name<input type="text" id="name" maxlength="40" autocomplete="off"></label>
+    <label>Players
+      <select id="seats"></select>
+    </label>
+    <label class="check"><input type="checkbox" id="dropIn" checked> Drop in: people can join mid-game</label>
+    <label class="check"><input type="checkbox" id="inviteOnly"> Invite only</label>
+    <div class="people" id="people" hidden></div>
+    <p id="error"></p>
+    <button type="submit" id="hostBtn">Host</button>
+  </form>
+
+<script type="module">
+import { arcade } from "./net.js";
+
+const game = new URLSearchParams(location.search).get("game");
+if (!game || !/^[a-z0-9][a-z0-9_-]*$/.test(game)) location.replace("/");
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const play = (id, host) => `/${game}/?session=${encodeURIComponent(id)}&seats=${devicePlayers}${host ? "&host=1" : ""}`;
+$("solo").href = `/${game}/`;
+
+// The game's menu entry (bin/build-games writes games.json): title, cover, players "1-4" → max.
+let info = { title: game, players: "1-4" };
+try { info = (await (await fetch("/games.json", { cache: "no-store" })).json()).find((g) => g.key === game) || info; } catch {}
+const maxPlayers = Math.min(8, parseInt(String(info.players || "4").match(/(\d+)\s*$/)?.[1] || "4", 10));
+document.title = `${info.title} · Lobby`;
+$("title").textContent = info.title;
+$("tagline").textContent = info.tagline || "";
+if (info.cover) $("cover").src = "/" + info.cover; else $("cover").hidden = true;
+$("cover").style.setProperty("--c", info.color || "#44446e");
+
+// Players on this device (remembered per game).
+const key = `arcade-device-players-${game}`;
+let devicePlayers = Math.min(maxPlayers, parseInt(localStorage.getItem(key) || "1", 10) || 1);
+function showDevice() {
+  $("devicePlayers").value = devicePlayers;
+  $("fewer").disabled = devicePlayers <= 1;
+  $("more").disabled = devicePlayers >= maxPlayers;
+  try { localStorage.setItem(key, devicePlayers); } catch {}
+  render();
+}
+$("fewer").onclick = () => { devicePlayers = Math.max(1, devicePlayers - 1); showDevice(); };
+$("more").onclick = () => { devicePlayers = Math.min(maxPlayers, devicePlayers + 1); showDevice(); };
+
+for (let n = 1; n <= maxPlayers; n++) $("seats").add(new Option(`Up to ${n}`, n, n === maxPlayers, n === maxPlayers));
+
+let me;
+try { me = await arcade(); }
+catch (e) { $("sessions").innerHTML = `<p class="empty">${esc(e.message)}</p>`; $("host").hidden = true; throw e; }
+$("name").placeholder = `${me.name}'s game`;
+
+// Invite only: pick from everyone invited to the arcade.
+$("inviteOnly").onchange = async () => {
+  $("people").hidden = !$("inviteOnly").checked;
+  if ($("people").childElementCount) return;
+  const { people } = await (await fetch("/gate/people", { cache: "no-store" })).json();
+  const others = people.filter((p) => p !== me.name);
+  $("people").innerHTML = others.length
+    ? others.map((p) => `<label class="check"><input type="checkbox" value="${esc(p)}"> ${esc(p)}</label>`).join("")
+    : `<p class="hint">Nobody else is invited yet (bin/invite).</p>`;
+};
+
+let sessions = [];
+function render() {
+  if (!me) return;
+  const box = $("sessions");
+  if (!sessions.length) { box.innerHTML = `<p class="empty">Nobody's playing ${esc(info.title)} right now. Host one below!</p>`; return; }
+  box.innerHTML = sessions.map((s) => {
+    const free = s.seats - s.seats_used;
+    const why = s.mine ? "" : !s.can_join ? (free <= 0 ? "Full" : s.started && !s.drop_in ? "In progress" : "Not open") :
+      free < devicePlayers ? `${free} seat${free === 1 ? "" : "s"} left` : "";
+    const chips = [s.started ? "playing" : "in the lobby", s.invite_only ? (s.invited_me ? "you're invited" : "invite only") : ""]
+      .filter(Boolean).map((c) => `<span class="chip${c === "you're invited" ? " you" : ""}">${c}</span>`).join("");
+    return `<div class="session"><div class="info"><b>${esc(s.name)}</b>${chips}
+      <div class="meta">${esc(s.host)} · ${s.seats_used}/${s.seats} players</div></div>
+      <button class="small" data-id="${esc(s.match_id)}" data-mine="${s.mine ? 1 : ""}" ${why ? "disabled" : ""}>${s.mine ? "Rejoin" : why || "Join"}</button></div>`;
+  }).join("");
+  box.querySelectorAll("button[data-id]").forEach((b) => (b.onclick = () => (location.href = play(b.dataset.id, !!b.dataset.mine))));
+}
+async function refresh() {
+  try { sessions = await me.list(game); render(); } catch (e) { console.error(e); }
+}
+showDevice();
+await refresh();
+setInterval(() => document.visibilityState === "visible" && refresh(), 2000);
+
+$("host").onsubmit = async (e) => {
+  e.preventDefault();
+  $("error").textContent = "";
+  const seats = parseInt($("seats").value, 10);
+  if (devicePlayers > seats) { $("error").textContent = `You have ${devicePlayers} players on this device; pick at least ${devicePlayers}.`; return; }
+  const invited = [...$("people").querySelectorAll("input:checked")].map((i) => i.value);
+  $("hostBtn").disabled = true;
+  try {
+    const id = await me.create({
+      game, seats, name: $("name").value.trim() || undefined,
+      drop_in: $("dropIn").checked, invite_only: $("inviteOnly").checked, invited,
+    });
+    location.href = play(id, true);
+  } catch (err) {
+    $("error").textContent = "Couldn't start a game: " + (err.message || err.statusText || err);
+    $("hostBtn").disabled = false;
+  }
+};
+</script>
+</body>
+</html>
